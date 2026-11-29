@@ -261,8 +261,27 @@ struct GeospatialStatistics {
 }
 
 /**
- * Statistics per row group and per page
+ * Statistics per row group and per page.
  * All fields are optional.
+ *
+ * A ColumnChunk stores one leaf column's physical values together with
+ * definition and repetition levels for the full path to that leaf. The
+ * fields of Statistics therefore mix leaf and ancestor information:
+ *
+ * - min_value / max_value (and the deprecated min / max): bounds over the
+ *   non-null leaf physical values in this chunk or page (values written
+ *   when the definition level equals the column's max definition level).
+ * - null_count: the number of times a leaf value is absent because the
+ *   definition level is strictly less than the max definition level.
+ *   That includes nulls at the leaf and nulls (or other undefined
+ *   optional ancestors) higher in the path. It is a single aggregate and
+ *   does not identify which nesting level was null.
+ * - distinct_count / nan_count: computed over the non-null leaf values
+ *   (nan_count only for floating types as documented on that field).
+ *
+ * For per-level nullability or list-length analysis, use
+ * SizeStatistics.definition_level_histogram (and
+ * repetition_level_histogram) when present.
  */
 struct Statistics {
    /**
@@ -277,6 +296,9 @@ struct Statistics {
     *
     * To support older readers, these may be set when the column order is
     * signed.
+    *
+    * For nested columns these are bounds over non-null leaf values only;
+    * see the Statistics struct comment.
     */
    1: optional binary max;
    2: optional binary min;
@@ -287,9 +309,18 @@ struct Statistics {
     * or the column is not nullable.
     * Readers MUST distinguish between null_count not being present and null_count == 0.
     * If null_count is not present, readers MUST NOT assume null_count == 0.
+    *
+    * For nested columns this counts every definition-level sample where the
+    * definition level is strictly less than the max definition level (nulls
+    * at the leaf or at any ancestor on the path). It does not report which
+    * nesting level was null; see SizeStatistics.definition_level_histogram
+    * for a per-level breakdown when present.
     */
    3: optional i64 null_count;
-   /** count of distinct values occurring */
+   /**
+    * Count of distinct non-null leaf values occurring.
+    * For nested columns this is over leaf physical values only.
+    */
    4: optional i64 distinct_count;
    /**
     * Lower and upper bound values for the column, determined by its ColumnOrder.
@@ -302,6 +333,9 @@ struct Statistics {
     *
     * Values are encoded using PLAIN encoding, except that variable-length byte
     * arrays do not include a length prefix.
+    *
+    * For nested columns these are bounds over non-null leaf values only;
+    * see the Statistics struct comment.
     */
    5: optional binary max_value;
    6: optional binary min_value;
@@ -1348,7 +1382,7 @@ struct ColumnIndex {
   4: required BoundaryOrder boundary_order
 
   /**
-   * A list containing the number of null values for each page
+   * A list containing the number of null values for each page.
    *
    * Writers SHOULD always write this field even if no null values
    * are present or the column is not nullable.
@@ -1356,6 +1390,9 @@ struct ColumnIndex {
    * and null_count being 0.
    * If null_counts are not present, readers MUST NOT assume all
    * null counts are 0.
+   *
+   * Semantics match Statistics.null_count for each page (including the
+   * nested-column definition-level rule documented on Statistics).
    */
   5: optional list<i64> null_counts
 
