@@ -72,6 +72,7 @@ dropping LZO support for read because of the additional complexity of linking
 libraries). This is usually for features that are practically not used anymore
 (or close). In such a case, new readers should fail with a clear error and not
 produce correctness issues.
+Removing such a feature follows a deprecation cycle where a feature is marked as deprecated and should not be used for write until it is eventually formally removed at a later time.
 
 ### Forward compatibility
 
