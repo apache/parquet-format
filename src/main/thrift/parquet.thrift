@@ -1137,6 +1137,7 @@ union ColumnOrder {
    *   JSON - unsigned byte-wise comparison
    *   BSON - unsigned byte-wise comparison
    *   ENUM - unsigned byte-wise comparison
+   *   UUID - unsigned byte-wise comparison
    *   LIST - undefined
    *   MAP - undefined
    *   VARIANT - undefined
