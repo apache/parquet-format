@@ -235,16 +235,29 @@ The `check` operation in SBBFs can return `true` for an argument that
 was never inserted into the SBBF. These are called "false
 positives". The "false positive probability" is the probability that
 any given hash value that was never `insert`ed into the SBBF will
-cause `check` to return `true` (a false positive). There is not a
-simple closed-form calculation of this probability, but here is an
-example:
+cause `check` to return `true` (a false positive).
+
+There is not a simple closed-form expression for that probability for
+an SBBF. The reference model is equation 3 of Putze et al.'s
+[Cache-, Hash- and Space-Efficient Bloom
+filters](http://algo2.iti.kit.edu/documents/cacheefficientbloomfilters-jea.pdf),
+applied with the SBBF parameters of eight 32-bit words per 256-bit
+block. A reproducible implementation of that model (false-positive
+estimation and bytes needed for a target rate) is
+[`libfilter_block_fpp_detail` /
+`libfilter_block_bytes_needed_detail`](https://github.com/jbapple/libfilter/blob/master/c/lib/util.c)
+(Apache License 2.0). The examples and table below are taken from that
+block model; they are **not** the classic Bloom-filter closed form
+`fpp ≈ (1 - e^(-k · n / m))^k` with `k = 8`.
+
+Here is an example:
 
 A filter that uses 1024 blocks and has had 26,214 hash values
 `insert`ed will have a false positive probability of around 1.26%. Each
 of those 1024 blocks occupies 256 bits of space, so the total space
-usage is 262,144. That means that the ratio of bits of space to hash
-values is 10-to-1. Adding more hash values increases the denominator
-and lowers the ratio, which increases the false positive
+usage is 262,144 bits. That means that the ratio of bits of space to
+hash values inserted is 10-to-1. Adding more hash values increases the
+denominator and lowers the ratio, which increases the false positive
 probability. For instance, inserting twice as many hash values
 (52,428) decreases the ratio of bits of space per hash value inserted
 to 5-to-1 and increases the false positive probability to
@@ -253,7 +266,8 @@ of bits of space per hash value inserted to 20-to-1 and decreases the
 false positive probability to 0.04%.
 
 Here are some sample values of the ratios needed to achieve certain
-false positive rates:
+false positive rates under the Putze / SBBF model above (large number
+of distinct inserts, so block-count rounding is negligible):
 
 | Bits of space per `insert` | False positive probability |
 | -------------------------- | -------------------------- |
@@ -262,6 +276,18 @@ false positive rates:
 |                       16.9 |  0.1 %                     |
 |                       26.4 |  0.01 %                    |
 |                       41   |  0.001 %                   |
+
+**Note on writer implementations.** Several current Parquet writers
+(including parquet-java, parquet-cpp, and arrow-rs as of this writing)
+size filters with the classic closed form rearranged as
+`m / n = -k / ln(1 - fpp^(1/k))` with `k = 8`, which yields roughly
+5.8 / 9.7 / 14.6 / 21 / 29.6 bits per insert for the same target rates
+as the table. That approximation ignores block occupancy variance, so
+filters sized that way are somewhat smaller and realize a somewhat
+higher false positive rate than the Putze / SBBF figures above. The
+table remains the format's reference for SBBF space-vs-FPP; changing
+writer sizing is an implementation concern and is out of scope for
+this document.
 
 #### File Format
 
