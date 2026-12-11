@@ -797,10 +797,10 @@ compressed, and encrypted like any other column, `inline` included.
 * `size` must be set whenever `offset` is set. A value that sets `offset` without `size`
   is invalid.
 * If `inline` and a locator are both set, a reader may resolve the value from either.
-  Readers may assume that `inline` is a copy of the bytes referenced by the locator at
-  the time the value is written. If the referenced data is changed or deleted after the
-  value is written, the behavior is undefined. Producers may treat `inline` and the
-  locator fields as mutually exclusive.
+  Readers may assume, without checking, that `inline` is a copy of the bytes referenced
+  by the locator at the time the value is written. If the referenced data is changed or
+  deleted after the value is written, the behavior is undefined. Producers may treat
+  `inline` and the locator fields as mutually exclusive.
 * Field names within a `FILE`-annotated group must not be renamed.
 * Additional metadata about the file (e.g., modification timestamp) must
   be stored adjacent to this group by engines or table formats, not inside it.
