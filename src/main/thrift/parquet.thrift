@@ -714,9 +714,9 @@ struct DataPageHeader {
   /**
    * Number of values, including NULLs, in this data page.
    *
-   * If an OffsetIndex is present, a page must begin at a row
-   * boundary (repetition_level = 0). Otherwise, pages may begin
-   * within a row (repetition_level > 0).
+   * If an OffsetIndex is present for the enclosing column chunk,
+   * a page must begin at a row boundary (repetition_level = 0).
+   * Otherwise, pages may begin within a row (repetition_level > 0).
    **/
   1: required i32 num_values
 
@@ -760,8 +760,8 @@ struct DictionaryPageHeader {
  *
  * Implementation note - this header is not necessarily a strict improvement over
  * `DataPageHeader` (in particular the original header might provide better compression
- * in some scenarios). Page indexes require pages to start and end at row boundaries,
- * regardless of which page header is used.
+ * in some scenarios). If an `OffsetIndex` is present for a column chunk, its data pages
+ * must start and end at row boundaries, regardless of which page header is used.
  **/
 struct DataPageHeaderV2 {
   /** Number of values, including NULLs, in this data page. **/
@@ -1260,8 +1260,8 @@ struct PageLocation {
 
   /**
    * Index within the RowGroup of the first row of the page. When an
-   * OffsetIndex is present, pages must begin on row boundaries
-   * (repetition_level = 0).
+   * OffsetIndex is present, all data pages of the indexed column chunk must
+   * begin on row boundaries (repetition_level = 0).
    */
   3: required i64 first_row_index
 }
