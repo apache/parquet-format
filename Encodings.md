@@ -292,10 +292,10 @@ The minimum delta is 1 and after step 2, the relative deltas become:
 The final encoded data is:
 
  header:
-8 (block size), 1 (miniblock count), 5 (value count), 1 (first value)
+8 (block size), 1 (miniblock count), 5 (value count), 2 (first value: 1 as zigzag ULEB128)
 
  block:
-1 (minimum delta), 0 (bitwidth), (no data needed for bitwidth 0)
+2 (minimum delta: 1 as zigzag ULEB128), 0 (bitwidth), (no data needed for bitwidth 0)
 
 #### Example 2
 7, 5, 3, 1, 2, 3, 4, 5, the deltas would be
@@ -309,10 +309,10 @@ The minimum is -2, so the relative deltas are:
 The encoded data is
 
  header:
-8 (block size), 1 (miniblock count), 8 (value count), 7 (first value)
+8 (block size), 1 (miniblock count), 8 (value count), 14 (first value: 7 as zigzag ULEB128)
 
  block:
--2 (minimum delta), 2 (bitwidth), 00000011111111b (0,0,0,3,3,3,3 packed on 2 bits)
+3 (minimum delta: -2 as zigzag ULEB128), 2 (bitwidth), 0b11000000, 0b00111111 (0, 0, 0, 3, 3, 3, 3 padded with 0 to 8 values, bit-packed LSB-first on 2 bits as in [RLE/bit-packing hybrid](#RLE))
 
 #### Characteristics
 This encoding is similar to the [RLE/bit-packing](#RLE) encoding. However the [RLE/bit-packing](#RLE) encoding is specifically used when the range of ints is small over the entire page, as is true of repetition and definition levels. It uses a single bit width for the whole page.
