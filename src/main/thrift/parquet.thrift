@@ -760,10 +760,8 @@ struct DictionaryPageHeader {
  *
  * Implementation note - this header is not necessarily a strict improvement over
  * `DataPageHeader` (in particular the original header might provide better compression
- * in some scenarios). V2 data pages must always start and end at row boundaries, but
- * this property is not unique to V2. When an `OffsetIndex` is present for a column chunk,
- * all data pages in that chunk must start and end at row boundaries, even those using
- * `DataPageHeader`, so one need not use V2 headers simply to obtain this behavior.
+ * in some scenarios). Page indexes require pages to start and end at row boundaries,
+ * regardless of which page header is used.
  **/
 struct DataPageHeaderV2 {
   /** Number of values, including NULLs, in this data page. **/
