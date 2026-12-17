@@ -404,6 +404,9 @@ Bytes  AA 00 A3 BB 11 B4 CC 22 C5 DD 33 D6
 3. The Parquet community recommends only using the encoding when you are sure your reader supports it.
 4. Writers are recommended to provide an opt-in flag to enable this encoding.
 
+The feature name of this encoding is `ALP`. See [Parquet Versioning](Versioning.md)
+for the lifecycle of preview features.
+
 Supported Types: FLOAT, DOUBLE
 
 This encoding is adapted from the paper

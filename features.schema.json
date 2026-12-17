@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://parquet.apache.org/schemas/features.schema.json",
+  "title": "Parquet features.json",
+  "description": "Feature metadata shipped with parquet-format: the current major version and the lifecycle state of each feature, keyed by feature name. See Versioning.md. Cross-field rules JSON Schema cannot express are enforced by tooling (dev/check_features.py): names are unique case-insensitively (no two keys differing only by case), and versions are ordered releasedAsOfVersion < deprecatedAsOfVersion < removedAsOfVersion <= currentMajorVersion.",
+  "type": "object",
+  "required": ["currentMajorVersion"],
+  "additionalProperties": false,
+  "properties": {
+    "currentMajorVersion": {
+      "description": "Current major version of the Parquet format (e.g. 3, 4, 5).",
+      "type": "integer",
+      "minimum": 1
+    },
+    "features": {
+      "description": "Features known to this release of parquet-format, keyed by feature name. Omitted when none have been introduced yet. Key uniqueness is inherent; case-insensitive uniqueness is enforced by tooling.",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/featureName"},
+      "additionalProperties": {"$ref": "#/$defs/feature"}
+    }
+  },
+  "$defs": {
+    "featureName": {
+      "description": "Case-insensitive unique identifier: letters, digits and underscore only, so it can be used in env vars, APIs and config keys (e.g. ALP, ModularFooter).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_]+$"
+    },
+    "majorVersion": {"type": "integer", "minimum": 1},
+    "feature": {
+      "description": "Lifecycle information for one feature; the feature name is the key in 'features'.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "forwardCompatible": {
+          "description": "True for forward compatible features: they have no lifecycle (no status or version fields) and are never required to claim support of a version.",
+          "type": "boolean"
+        },
+        "status": {
+          "description": "Lifecycle of a forward incompatible feature. preview: introduced, disabled by default for writing, optional to read. released: required to read as of releasedAsOfVersion, enabled by default. deprecated: still required to read, must not be written by default from deprecatedAsOfVersion. removed: optional to read, must not be written. canceled: a preview feature that will never be released.",
+          "enum": ["preview", "released", "deprecated", "removed", "canceled"]
+        },
+        "releasedAsOfVersion": {
+          "description": "Major version in which the feature was released. Optional on deprecated/removed entries for features that predate this formalism (treated as released since version 1).",
+          "$ref": "#/$defs/majorVersion"
+        },
+        "deprecatedAsOfVersion": {
+          "description": "Major version in which the feature was deprecated.",
+          "$ref": "#/$defs/majorVersion"
+        },
+        "removedAsOfVersion": {
+          "description": "Major version in which the feature was removed. Must be deprecated first.",
+          "$ref": "#/$defs/majorVersion"
+        },
+        "canceledAsOfVersion": {
+          "description": "Major version in which the preview feature was canceled.",
+          "$ref": "#/$defs/majorVersion"
+        }
+      },
+      "allOf": [
+        {
+          "description": "Forward compatible features carry no lifecycle information.",
+          "if": {
+            "properties": {"forwardCompatible": {"const": true}},
+            "required": ["forwardCompatible"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {"required": ["status"]},
+                {"required": ["releasedAsOfVersion"]},
+                {"required": ["deprecatedAsOfVersion"]},
+                {"required": ["removedAsOfVersion"]},
+                {"required": ["canceledAsOfVersion"]}
+              ]
+            }
+          },
+          "else": {"required": ["status"]}
+        },
+        {
+          "description": "preview: no version fields yet.",
+          "if": {"properties": {"status": {"const": "preview"}}, "required": ["status"]},
+          "then": {
+            "not": {
+              "anyOf": [
+                {"required": ["releasedAsOfVersion"]},
+                {"required": ["deprecatedAsOfVersion"]},
+                {"required": ["removedAsOfVersion"]},
+                {"required": ["canceledAsOfVersion"]}
+              ]
+            }
+          }
+        },
+        {
+          "description": "released: needs releasedAsOfVersion only.",
+          "if": {"properties": {"status": {"const": "released"}}, "required": ["status"]},
+          "then": {
+            "required": ["releasedAsOfVersion"],
+            "not": {
+              "anyOf": [
+                {"required": ["deprecatedAsOfVersion"]},
+                {"required": ["removedAsOfVersion"]},
+                {"required": ["canceledAsOfVersion"]}
+              ]
+            }
+          }
+        },
+        {
+          "description": "deprecated: needs deprecatedAsOfVersion; releasedAsOfVersion kept when known.",
+          "if": {"properties": {"status": {"const": "deprecated"}}, "required": ["status"]},
+          "then": {
+            "required": ["deprecatedAsOfVersion"],
+            "not": {
+              "anyOf": [
+                {"required": ["removedAsOfVersion"]},
+                {"required": ["canceledAsOfVersion"]}
+              ]
+            }
+          }
+        },
+        {
+          "description": "removed: needs both deprecatedAsOfVersion and removedAsOfVersion (removal follows deprecation).",
+          "if": {"properties": {"status": {"const": "removed"}}, "required": ["status"]},
+          "then": {
+            "required": ["deprecatedAsOfVersion", "removedAsOfVersion"],
+            "not": {"required": ["canceledAsOfVersion"]}
+          }
+        },
+        {
+          "description": "canceled: needs canceledAsOfVersion only (it was never released).",
+          "if": {"properties": {"status": {"const": "canceled"}}, "required": ["status"]},
+          "then": {
+            "required": ["canceledAsOfVersion"],
+            "not": {
+              "anyOf": [
+                {"required": ["releasedAsOfVersion"]},
+                {"required": ["deprecatedAsOfVersion"]},
+                {"required": ["removedAsOfVersion"]}
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

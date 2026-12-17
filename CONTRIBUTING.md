@@ -110,10 +110,13 @@ demonstrate that the feature is mergeable to its implementation.
 The Parquet PMC aims to do releases of the format package only as needed when
 new features are introduced. If multiple new features are being proposed
 simultaneously some features might be consolidated into the same release.
-Guidance is provided below on when implementations should enable features added
-to the specification.  Due to confusion in the past over Parquet versioning it
-is not expected that there will be a 3.x release of the specification in the
-foreseeable future.
+
+Minor releases of parquet-format introduce forward compatible features and
+forward incompatible features in preview. Major releases of parquet-format
+release the forward incompatible features that were in preview, which makes
+them part of the corresponding major version of Parquet. The major version of
+parquet-format is the major version of Parquet. See
+[Parquet Versioning](Versioning.md) for details.
 
 ### Compatibility and Feature Enablement
 
@@ -142,14 +145,8 @@ of changes and the criteria used to evaluate them.
 
 New features are intended to be widely beneficial to users of Parquet, and
 therefore it is hoped third-party implementations will adopt them quickly after
-they are introduced. It is assumed that writing new parts of the format, and
-especially forward incompatible features, will be configured with a feature flag
-defaulted to "off", and at some future point the feature is turned on by default
-(reading of the new feature will typically be enabled without configuration or
-defaulted to on). Some amount of lead time is desirable to ensure a critical
-mass of Parquet implementations support a feature to avoid compatibility issues
-across the ecosystem.  Therefore, the Parquet PMC gives the following
-recommendations for managing features:
+they are introduced. The Parquet PMC gives the following recommendations for
+managing features:
 
 1. Backward compatibility is the concern of implementations but given the
    ubiquity of Parquet and the length of time it has been used, libraries should
@@ -162,45 +159,45 @@ recommendations for managing features:
    enablement until 1 year after the release of the parquet-java implementation
    that contains the feature implementation.
 
-3. Forward incompatible features/changes should not be turned on by default
-   until 2 years after the parquet-java implementation containing the feature is
-   released. It is recommended that changing the default value for a forward
-   incompatible feature flag should be clearly advertised to consumers (e.g. via
-   a major version release if using Semantic Versioning, or highlighted in
-   release notes).
+3. Forward incompatible features/changes are rolled out using
+   [Parquet Versioning](Versioning.md):
+   - They are first introduced in **preview** in a minor release of
+     parquet-format. While in preview, writers must not use them by default but
+     may provide a feature flag to opt in. Readers are encouraged to add support
+     for reading them as soon as possible.
+   - They are **released** in the next major release of parquet-format (for
+     example 3.0), following a vote of the community. A feature becomes on by
+     default when it is released: writers targeting that major version of
+     Parquet should enable it by default.
+   - To claim support for reading a major version of Parquet, an implementation
+     must be able to read all the forward incompatible features released as of
+     that version.
+   - Writers must provide a version flag so that users can keep writing files
+     compatible with an older major version of Parquet until all the readers in
+     their environment support the new one.
+
+   The lifecycle of each forward incompatible feature is recorded in
+   [`features.json`](features.json).
 
 For forward compatible changes which have a high chance of performance
 regression for older readers and forward incompatible changes, implementations
-should clearly document the compatibility issues. Additionally, while it is up
-to maintainers of individual open-source implementations to make the best decision to serve
-their ecosystem, they are encouraged to start enabling features by default along
-the same timelines as `parquet-java`. Parquet-java will wait to enable features
-by default until the most conservative timelines outlined above have been
-exceeded. This timeline is an attempt to balance ensuring
-new features make their way into the ecosystem and avoiding
-breaking compatibility for readers that are slower to adopt new standards. We
-encourage earlier adoption of new features when an organization using Parquet
-can guarantee that all readers of the parquet files they produce can read a new
-feature.
+should clearly document the compatibility issues. Implementations must document
+which major versions of Parquet they support for reading and writing, and which
+version they write by default. They are encouraged to write the highest version
+they support by default. Changing the default version written by an
+implementation should be clearly advertised to consumers (e.g. via a major
+version release if using Semantic Versioning, or highlighted in release notes).
 
-After turning a feature on by default implementations
-are encouraged to keep a configuration to turn off the feature.
-A recommendation for full deprecation will be made in a future
-iteration of this document.
+After turning a feature on by default implementations are encouraged to keep a
+configuration to turn off the feature. Forward incompatible features can be
+deprecated and later removed in subsequent major releases, as described in
+[Parquet Versioning](Versioning.md).
 
-For features released prior to October 2024, target dates for each of these
-categories will be updated as part of the `parquet-java 2.0` release process
-based on a collected feature compatibility matrix.
-
-For each release of `parquet-java` or `parquet-format` that influences this
-guidance it is expected exact dates will be added to parquet-format to provide
-clarity to implementors (e.g. When `parquet-java` 2.X.X is released, any new
-format features it uses will be updated with concrete dates). As part of
-`parquet-format` releases the compatibility matrix will be updated to contain
-the release date in the format. Implementations are also encouraged to provide
-implementation date/release version information when updating the feature
-matrix.
+As part of `parquet-format` releases the compatibility matrix will be updated to
+contain the release date in the format. Implementations are also encouraged to
+provide implementation date/release version information, including the major
+versions of Parquet they support, when updating the feature matrix.
 
 End users of software are generally encouraged to consult the feature matrix
-and vendor documentation before enabling features that are not yet widely
-adopted.
+and vendor documentation to know which major versions of Parquet are supported
+by the systems reading their files before changing the version they write.

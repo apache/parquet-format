@@ -267,6 +267,12 @@ There are many places in the format for compatible extensions:
 - Encodings: Encodings are specified by enum and more can be added in the future.
 - Page types: Additional page types can be added and safely skipped.
 
+### [Versioning](Versioning.md)
+
+Forward incompatible features are introduced in preview and released as part of
+a major version of Parquet. Their lifecycle is recorded in the machine readable
+[`features.json`](features.json).
+
 ### [Binary Protocol Extensions](BinaryProtocolExtensions.md)
 
 Parquet Thrift IDL reserves field-id `32767` of every Thrift struct for extensions.

@@ -115,3 +115,6 @@ correctness or forcing a magic number increment.
 
 See also [Extensibility](README.md#extensibility) for the places in
 the format designed for compatible extensions.
+
+Forward incompatible changes are rolled out using major version numbers, see
+[Parquet Versioning](Versioning.md).
