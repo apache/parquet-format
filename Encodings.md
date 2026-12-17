@@ -428,13 +428,20 @@ the encoding and decoding procedures, is in [AlpEncoding.md](AlpEncoding.md).
 Supported Types: INT32, INT64
 
 PFOR (Patched Frame of Reference) compresses integer columns by subtracting a
-frame of reference, then bit-packing the deltas at a bit width chosen by a cost
-model. Values that do not fit in the chosen bit width are stored as exceptions
-("patches"). The frame is any value of the column's type, so it may be the
-minimum of the vector or a value above it that leaves the outliers to be patched
-on either side. The cost model weighs narrower bit-packing against the overhead
-of storing exceptions, so that a few outliers do not set the bit width of the
-whole vector.
+frame of reference, then bit-packing the residuals at a bit width chosen by a
+cost model. Values that do not fit in the chosen bit width are stored as
+exceptions ("patches"). The frame is any value of the column's type, so it may
+be the minimum of the vector or a value above it that leaves the outliers to be
+patched on either side. The cost model weighs narrower bit-packing against the
+overhead of storing exceptions, so that a few outliers do not set the bit width
+of the whole vector.
+
+A writer may instead pack the differences between successive values. That choice
+is the **delta mode**, it is recorded per vector in bit 7 of `bit_width`, and a
+vector in that mode carries its own first value so that it still decodes without
+reading the vector before it. The frame of reference, the bit width and the
+exceptions are then chosen over the differences as they would be over the values,
+and a reader runs one extra step, a prefix sum, to reverse the differencing.
 
 The detailed specification of the PFOR encoding, including the page layout and
 the encoding and decoding procedures, is in [PforEncoding.md](PforEncoding.md).

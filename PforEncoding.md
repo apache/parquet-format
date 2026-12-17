@@ -23,6 +23,11 @@ PFOR (Patched Frame of Reference) Encoding
 This file contains the detailed specification of the
 [PFOR encoding](Encodings.md#PFOR) (`PFOR = 11`).
 
+The values that reach the packed stream are called *residuals* throughout this
+file, in both modes: a residual is what remains after the frame of reference
+is subtracted, whether the frame was subtracted from a value or from a
+difference.
+
 The key words "MUST", "MUST NOT" and "MAY" in this file are to be interpreted as
 described in [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119) and
 [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174) when, and only when, they appear in
@@ -55,9 +60,18 @@ The compression pipeline for each vector is:
                               |
                               v
     +----------------------------------------------------------+
+    |  0. DELTA MODE (optional, writer's choice)               |
+    |     start_value = values[0]                              |
+    |     d[0] = 0                                             |
+    |     d[i] = (unsigned)values[i] - (unsigned)values[i-1]   |
+    |     Steps 1..4 then run on d[] instead of values[]       |
+    +----------------------------------------------------------+
+                              |
+                              v
+    +----------------------------------------------------------+
     |  1. FRAME OF REFERENCE (FOR)                             |
     |     frame = a value of the writer's choosing, often min  |
-    |     delta[i] = (unsigned)values[i] - (unsigned)frame     |
+    |     residual[i] = (unsigned)values[i] - (unsigned)frame  |
     +----------------------------------------------------------+
                               |
                               v
@@ -71,14 +85,14 @@ The compression pipeline for each vector is:
                               v
     +----------------------------------------------------------+
     |  3. EXCEPTION EXTRACTION                                 |
-    |     Deltas exceeding mask are exceptions                 |
-    |     Replace with 0 placeholder in delta array            |
+    |     Residuals exceeding mask are exceptions              |
+    |     Replace with 0 placeholder in residual array         |
     +----------------------------------------------------------+
                               |
                               v
     +----------------------------------------------------------+
     |  4. BIT PACKING                                          |
-    |     Pack each delta into bit_width bits                  |
+    |     Pack each residual into bit_width bits               |
     +----------------------------------------------------------+
                               |
                               v
@@ -147,28 +161,30 @@ Offsets are uint32, so the bytes that follow the PFOR header MUST NOT exceed
 
 ### Vector Format
 
-Each vector is self-describing and contains the FOR metadata, bit-packed delta
-values, and exception data.
+Each vector is self-describing and contains the FOR metadata, bit-packed residual
+values, and exception data. A vector in the delta mode carries one more field, its
+start value, between the metadata and the packed residuals.
 
 ```
-+-------------------+-------------------+---------------------+-------------------+
-|   PforVectorInfo  |   PackedValues    | ExceptionPositions  | ExceptionValues   |
-|   (7B or 11B)     |    (variable)     |     (variable)      |    (variable)     |
-+-------------------+-------------------+---------------------+-------------------+
++------------------+---------------+----------------+--------------------+-----------------+
+|  PforVectorInfo  |  StartValue   |  PackedValues  | ExceptionPositions | ExceptionValues |
+|  (7B or 11B)     | (0B, 4B, 8B)  |   (variable)   |     (variable)     |   (variable)    |
++------------------+---------------+----------------+--------------------+-----------------+
 ```
 
 Vector header sizes:
-| Type   | PforVectorInfo | Total Header |
-|--------|----------------|--------------|
-| INT32  | 7 bytes        | 7 bytes      |
-| INT64  | 11 bytes       | 11 bytes     |
+| Type   | PforVectorInfo | Total Header, plain | Total Header, delta mode |
+|--------|----------------|---------------------|--------------------------|
+| INT32  | 7 bytes        | 7 bytes             | 11 bytes                 |
+| INT64  | 11 bytes       | 11 bytes            | 19 bytes                 |
 
 Data section sizes:
 | Section             | Size Formula                              | Description                  |
 |---------------------|-------------------------------------------|------------------------------|
-| PackedValues        | ceil(N * bit\_width / 8)                  | Bit-packed delta values      |
+| StartValue          | value\_byte\_width bytes, or 0            | Present only in the delta mode |
+| PackedValues        | ceil(N * bit\_width / 8)                  | Bit-packed residual values   |
 | ExceptionPositions  | num\_exceptions * 2 bytes                 | uint16 indices of exceptions |
-| ExceptionValues     | num\_exceptions * value\_byte\_width bytes | Original integer values      |
+| ExceptionValues     | num\_exceptions * value\_byte\_width bytes | Original values, or differences in the delta mode |
 
 #### PforVectorInfo for INT32 (7 bytes)
 
@@ -182,8 +198,8 @@ Data section sizes:
 
 | Offset | Field | Size | Type | Description |
 |--------|-------|------|------|-------------|
-| 0 | frame_of_reference | 4 bytes | int32 | Subtracted from every value in the vector. Any value of the type; see [Frame of Reference](#frame-of-reference). |
-| 4 | bit_width | 1 byte | uint8 | Bits per packed delta value in bits 0..6; bit 7 is reserved. Range: \[0, 32\]. |
+| 0 | frame_of_reference | 4 bytes | int32 | Subtracted from every value in the vector, or from every difference in the delta mode. Any value of the type; see [Frame of Reference](#frame-of-reference). |
+| 4 | bit_width | 1 byte | uint8 | Bits per packed residual value in bits 0..6; bit 7 is the delta flag. Range: \[0, 32\]. |
 | 5 | num_exceptions | 2 bytes | uint16 | Number of exception values in this vector. At most the number of elements in the vector. |
 
 #### PforVectorInfo for INT64 (11 bytes)
@@ -198,13 +214,14 @@ Data section sizes:
 
 | Offset | Field | Size | Type | Description |
 |--------|-------|------|------|-------------|
-| 0 | frame_of_reference | 8 bytes | int64 | Subtracted from every value in the vector. Any value of the type; see [Frame of Reference](#frame-of-reference). |
-| 8 | bit_width | 1 byte | uint8 | Bits per packed delta value in bits 0..6; bit 7 is reserved. Range: \[0, 64\]. |
+| 0 | frame_of_reference | 8 bytes | int64 | Subtracted from every value in the vector, or from every difference in the delta mode. Any value of the type; see [Frame of Reference](#frame-of-reference). |
+| 8 | bit_width | 1 byte | uint8 | Bits per packed residual value in bits 0..6; bit 7 is the delta flag. Range: \[0, 64\]. |
 | 9 | num_exceptions | 2 bytes | uint16 | Number of exception values in this vector. At most the number of elements in the vector. |
 
-Bits 0..6 of `bit_width` hold the width, and bit 7 is reserved. Writers MUST write bit 7
-as 0, and readers MUST reject a vector whose bit 7 is set, so that a later revision can
-assign the bit.
+Bits 0..6 of `bit_width` hold the width; bit 7 is the delta flag. A reader MUST mask
+off bit 7 before comparing the width against the type's maximum, and MUST read the
+flag: it decides whether a StartValue field is present, so a reader that skips it reads
+the packed residuals from the wrong offset.
 
 The width takes seven bits because its range is 0..64 inclusive. A reader that masks
 with six bits reads an INT64 vector of width 64 as width 0, which decodes without an
@@ -214,12 +231,22 @@ The `num_exceptions` field is unsigned so that its bound, the vector size, is
 representable: the maximum vector size is 32768, one past the largest signed 16-bit
 value.
 
+#### StartValue
+
+Present only when the delta flag is set, in which case it is one value in the
+column's integer type (4 bytes little-endian for INT32, 8 for INT64), holding the
+vector's first value. It sits between PforVectorInfo and PackedValues.
+
+Because each delta vector stores its own start value, a reader can decode any vector
+without the ones before it. A plain vector has no StartValue field.
+
 #### PackedValues
 
-The FOR-encoded deltas, bit-packed into
-`ceil(num_elements_in_vector * bit_width / 8)` bytes. Values are packed from the least
-significant bit of each byte to the most significant bit, in the bit order of the
-[RLE/Bit-Packing Hybrid](Encodings.md#RLE) encoding.
+The FOR-encoded residuals, bit-packed into
+`ceil(num_elements_in_vector * bit_width / 8)` bytes. In the delta mode these are the
+residuals of the differences between successive values, not of the values. Values are
+packed from the least significant bit of each byte to the most significant bit, in the
+bit order of the [RLE/Bit-Packing Hybrid](Encodings.md#RLE) encoding.
 
 The packed values are not padded to a multiple of 8 values. When the element count
 times `bit_width` is not a multiple of 8, the last byte has unused high bits. A writer
@@ -229,8 +256,14 @@ A writer MUST pack 0 at each exception position as a placeholder. The actual exc
 values are stored separately and patched during decoding, and a reader MUST ignore the
 packed value at an exception position.
 
-If `bit_width` is 0, no bytes are stored: every delta is zero, so every value not
-named as an exception equals `frame_of_reference`.
+If `bit_width` is 0, no bytes are stored: every residual is zero. In a plain vector
+that means every value not named as an exception equals `frame_of_reference`. In a
+delta vector it means every difference not named as an exception equals
+`frame_of_reference`, so the values step by the frame from `start_value`, with the
+patched positions breaking the step. A writer that follows [Delta Mode](#delta-mode)
+stores `d[0]` as 0, so it produces such a vector with no exceptions only with a frame
+of 0, where every value equals `start_value`. [Decoding](#decoding) defines the result
+for any frame.
 
 #### ExceptionPositions
 
@@ -244,19 +277,63 @@ its values.
 
 #### ExceptionValues
 
-An array of `num_exceptions` values in the original integer type
-(4 bytes little-endian for INT32, 8 bytes for INT64), stored in
-the same order as the corresponding positions. These are the original
-integer values (not FOR offsets).
+An array of `num_exceptions` values in the column's integer type (4 bytes
+little-endian for INT32, 8 bytes for INT64), stored in the same order as the
+corresponding positions. These are never residuals: each is the value the packed
+stream would have carried had it fitted. In a plain vector that is the original
+integer value; in a delta vector it is the difference, which the reader patches in
+before the prefix sum so that a patched difference is summed like any other.
 
 ## Encoding
 
-### Frame of Reference
+For each vector a writer chooses whether to difference, a frame of reference and a bit
+width. None of these choices is fixed by this specification: any frame, width and set of
+exceptions that the layout can express is valid, and the cost model below is how a
+writer finds a small one. A writer that always declines to difference produces valid
+pages.
 
-The frame of reference is subtracted from every value in the vector:
+### Delta Mode
+
+Before it chooses a frame and a bit width, a writer MAY replace the vector's values with
+the differences between successive values:
 
 ```
-delta[i] = (unsigned)values[i] - (unsigned)frame_of_reference
+start_value = values[0]
+d[0]        = 0
+d[i]        = (signed)((unsigned)values[i] - (unsigned)values[i-1])   for i > 0
+```
+
+The frame, the width, the exceptions and the packing then operate on `d[]` in place of
+`values[]`. The writer sets bit 7 of `bit_width` and writes `start_value` in the
+StartValue field.
+
+The subtraction is modular, but what it produces is an ordinary signed value in the
+column's type, and it is not zigzag-encoded. A vector with negative differences
+is handled by the frame instead: a frame at or below the smallest difference makes
+every residual fit without a sign, which is the same mechanism a plain vector uses
+for negative values. `d[0]` is defined as 0 rather than as `values[0]` so that
+the first element does not force a wide frame or an exception of its own; the reader
+adds `start_value` to it.
+
+Both the differencing and the prefix sum that reverses it MUST be computed on the
+unsigned bit patterns. Signed overflow is undefined behavior in some languages, and a
+column spanning the type's range overflows; computed modulo the type width in both
+directions, the values round-trip exactly.
+
+Whether to difference is the writer's choice. Differencing makes the residuals smaller
+on data whose successive values are close (such as sorted keys, timestamps and counters)
+and larger on data where they are not, and a delta vector also stores a full-width start
+value. One way to decide is to run the cost model of the next section twice, once on the
+values and once on the differences, and keep the smaller result. A writer that leaves
+the mode off for a column still writes pages every reader accepts.
+
+### Frame of Reference
+
+The frame of reference is subtracted from every value in the vector, or from every
+difference when the delta mode is in use:
+
+```
+residual[i] = (unsigned)values[i] - (unsigned)frame_of_reference
 ```
 
 Both operands are cast to the unsigned type before the subtraction, so it is modular
@@ -265,40 +342,41 @@ to INT32\_MAX).
 
 Which frame to use is the writer's choice. Any value of the column's type is
 valid: the frame is stored at full width in the vector info, and a reader only adds it
-back. With the frame at the minimum, every delta fits without a sign; a writer MAY use
-the minimum.
+back. With the frame at the minimum, every residual fits without a sign; a writer MAY
+use the minimum.
 
 A writer MAY also choose a frame above the minimum. With the frame at the minimum,
 no value lies below the frame, so one value far below a tight cluster sets the bit width
 to the whole distance from the cluster. With the frame on the cluster, the width covers
 the cluster's spread and the low values become exceptions. A value below the frame wraps
-under the modular subtraction to a delta too large for `bit_width`, the same test a
+under the modular subtraction to a residual too large for `bit_width`, the same test a
 value above the packed window fails, so it is stored as an ordinary exception holding
 the original value. Exceptions carry no sign or direction.
 
-A reader needs no extra step: the [decoding](#decoding) steps add the frame and then
-overwrite the exception positions, which gives the same values wherever the frame sits.
-Two writers MAY choose different frames for the same input, and both pages decode to the
-same values.
+A reader needs no extra step: steps 2 and 3 of [Decoding](#decoding) add the frame and
+then overwrite the exception positions, which gives the same values wherever the frame
+sits. Two writers MAY choose different frames for the same input, and both pages decode
+to the same values.
 
-A writer costs a frame candidate with the same expression the
-[cost model](#cost-model-bit-width-selection-informative) applies to the deltas it
+A writer costs a frame candidate with the same expression the [cost
+model](#cost-model-bit-width-selection-informative) applies to the residuals it
 produces, so the frame and the width are chosen together. This specification does not
 prescribe how a writer enumerates candidates.
 
 ### Cost-Model Bit Width Selection (informative)
 
 The cost model evaluates every candidate bit width and selects the one that
-minimizes total encoded size. Plain FOR encoding instead uses the bit width of the
-maximum delta. It is informative, not
+minimizes total encoded size. It runs on the residuals as given, so it assumes the
+delta decision is already made. Plain FOR encoding instead uses the bit width of the
+maximum residual. It is informative, not
 normative: a writer MAY pack at any width from 0 to the type's maximum, since a
 reader decodes every width the same way, and the model below is one way to find a
 small encoding.
 
 **Algorithm:**
 
-1. Build a histogram `H[b]` where `H[b]` = number of deltas requiring exactly
-   `b` bits (using `bits_required(delta) = ceil(log2(delta + 1))`, with
+1. Build a histogram `H[b]` where `H[b]` = number of residuals requiring exactly
+   `b` bits (using `bits_required(residual) = ceil(log2(residual + 1))`, with
    `bits_required(0) = 0`).
 
 2. For each candidate bit width `b` from 0 to `max_bits` (32 for INT32, 64
@@ -327,14 +405,15 @@ After selecting the bit width:
 
 1. Compute `mask = (1 << bit_width) - 1` (for bit\_width < max\_bits; if
    bit\_width equals max\_bits, there are no exceptions).
-2. For each delta where `delta[i] > mask`:
+2. For each residual where `residual[i] > mask`:
    * Record the position `i` in the exception positions array.
-   * Record the original value `values[i]` in the exception values array.
-   * Replace `delta[i]` with 0 in the delta array (placeholder for bit-packing).
+   * Record the unreduced value in the exception values array: `values[i]` in a
+     plain vector, `d[i]` in a delta vector.
+   * Replace `residual[i]` with 0 in the residual array (placeholder for bit-packing).
 
 ### Bit-Packing
 
-Pack the deltas (with exception placeholders set to 0) using `bit_width` bits
+Pack the residuals (with exception placeholders set to 0) using `bit_width` bits
 per value. The packing order is LSB-first, as in the
 [RLE/Bit-Packing Hybrid](Encodings.md#RLE) encoding, without padding to a multiple of 8
 values (see [PackedValues](#packedvalues)).
@@ -353,7 +432,7 @@ values (see [PackedValues](#packedvalues)).
                               v
     +----------------------------------------------------------+
     |  2. REVERSE FOR                                          |
-    |     values[i] = delta[i] + frame_of_reference            |
+    |     values[i] = residual[i] + frame_of_reference         |
     +----------------------------------------------------------+
                               |
                               v
@@ -363,20 +442,51 @@ values (see [PackedValues](#packedvalues)).
     +----------------------------------------------------------+
                               |
                               v
+    +----------------------------------------------------------+
+    |  4. PREFIX SUM (delta mode only)                         |
+    |     acc = start_value                                    |
+    |     for i: acc += values[i]; values[i] = acc             |
+    +----------------------------------------------------------+
+                              |
+                              v
                   Output: Original integer array
 ```
 
-For each vector, read PforVectorInfo from the vector header, then run the steps the
-diagram shows:
+For each vector, read PforVectorInfo from the vector header. Mask bit 7 off `bit_width`
+to get the width, and keep it as the delta flag. If the delta flag is set, read
+StartValue from the `value_byte_width` bytes that follow the header; the packed
+residuals begin after it. A reader MUST check that the StartValue bytes are within the
+page before reading them. A bound check made before the flag was read does not cover
+them. Then run the steps the diagram shows:
 
 1. Unpack `bit_width`-bit unsigned integers from PackedValues.
-2. Add `frame_of_reference` to each unpacked integer, modulo 2^(8 * value\_byte\_width).
+2. Add `frame_of_reference` to each unpacked integer, in the unsigned type.
 3. Patch exceptions: for each (position, value) in the exception arrays,
    overwrite the decoded output at that position with the stored value, in stored
    order.
+4. If the delta flag is set, replace the output with its running sum, starting from
+   `start_value`:
 
-**Special case:** If `bit_width == 0` and `num_exceptions == 0`, all values
-equal `frame_of_reference`. Fill the output array and return.
+   ```
+   acc = (unsigned)start_value
+   for i in 0 .. num_elements-1:
+     acc += (unsigned)output[i]
+     output[i] = (signed)acc
+   ```
+
+The sum MUST come after the patch, not before. An exception in a delta vector is a
+difference like any other, and summing first would carry its zero placeholder into
+every value that follows it. The sum MUST also run on the unsigned bit patterns,
+matching how the writer took the differences.
+
+**Special case:** If `bit_width == 0` and `num_exceptions == 0`, every residual is
+zero, so a reader can fill the output instead of unpacking. In a plain vector every
+value is `frame_of_reference`. In a delta vector every difference is
+`frame_of_reference`, so the values are `start_value + (i + 1) * frame_of_reference`;
+a writer that follows [Delta Mode](#delta-mode) stores `d[0]` as 0 and therefore
+writes such a vector only with a frame of 0, where every value is `start_value`. The
+steps above define the result in every case, and a fill MUST produce the same values
+they do.
 
 ### Reader Validation
 
@@ -393,8 +503,8 @@ the following holds, rather than derive a length from the field and continue:
 | `num_elements` is negative, or exceeds the `num_values` of the data page header | num_elements |
 | The offset array for `ceil(num_elements / vector_size)` vectors does not fit in the page | -- |
 | The page has vectors and its first offset is not `num_vectors * 4`, an offset is not larger than the one before it, or `7 + offset` is at or past the end of the page (offsets count from the end of the PFOR header) | offset array |
-| Fewer bytes remain than the vector header needs | -- |
-| Bit 7 of `bit_width` is set, or `bit_width` exceeds 32 for INT32 or 64 for INT64 | bit_width |
+| Fewer bytes remain than the vector header needs, including StartValue when the delta flag is set | bit_width |
+| `bit_width`, after masking off bit 7, exceeds 32 for INT32 or 64 for INT64 | bit_width |
 | `num_exceptions` exceeds the number of elements in the vector | num_exceptions |
 | The packed values and the exception sections do not fit in the bytes that remain | bit_width, num_exceptions |
 | Any exception position is at or past the vector's element count | exception positions |
@@ -421,7 +531,7 @@ differs from the previous offset plus the previous vector's size.
 
 **Step 1: Frame of Reference**
 
-min\_val = 99, deltas = \[1, 3, 2, 4, 1, 0, 49901, 5\]
+min\_val = 99, residuals = \[1, 3, 2, 4, 1, 0, 49901, 5\]
 
 **Step 2: Cost Model**
 
@@ -434,10 +544,10 @@ The cost model selects bit\_width = 3 (72 bits < 128 bits).
 
 **Step 3: Exception Extraction**
 
-mask = 7 (for bit\_width = 3). Value 50000 at index 6 has delta 49901 > 7.
+mask = 7 (for bit\_width = 3). Value 50000 at index 6 has residual 49901 > 7.
 * Exception position: \[6\]
 * Exception value: \[50000\] (original value)
-* Delta array with placeholder: \[1, 3, 2, 4, 1, 0, **0**, 5\]
+* Residual array with placeholder: \[1, 3, 2, 4, 1, 0, **0**, 5\]
 
 **Step 4: Bit Packing**
 
@@ -461,7 +571,7 @@ by accepting one exception.
 
 **Input:** `int32 values[1024]` where all values are between 1000 and 1255.
 
-min\_val = 1000, max\_delta = 255, bit\_width = 8 (same as plain FOR).
+min\_val = 1000, max\_residual = 255, bit\_width = 8 (same as plain FOR).
 No exceptions. PFOR produces identical output to plain FOR encoding.
 
 **Serialized Page:**
@@ -486,7 +596,7 @@ outlier keys at 2,415,022 (null sentinel) interspersed.
 | Minimum       | 2,415,022   | The null sentinel                            |
 | Plain FOR bw  | 16          | Frame at the minimum: ceil(log2(37,984)) = 16 bits |
 | PFOR frame    | 2,450,815   | The cluster's low end, above the sentinel    |
-| Max delta     | 2,190       | 2,453,005 - 2,450,815                       |
+| Max residual  | 2,190       | 2,453,005 - 2,450,815                       |
 | PFOR bw       | 12          | ceil(log2(2191)) = 12                       |
 | Exceptions    | 10          | The null sentinels, which sit below the frame |
 
@@ -500,14 +610,76 @@ outlier keys at 2,415,022 (null sentinel) interspersed.
 
 PFOR is 22% smaller than plain FOR: the frame on the cluster narrows the bit width from
 16 to 12, and the 10 sentinels below the frame become exceptions. With the frame at the
-minimum the deltas reach 37,983, which 12 bits cannot hold.
+minimum the residuals reach 37,983, which 12 bits cannot hold.
+
+## Example 4: Delta Mode
+
+**Input:** `int64 values[1024]` where `values[i] = 1700000000000 + i * 7`, a timestamp
+column sampled at a fixed interval.
+
+Undifferenced, the frame is 1,700,000,000,000 and the residuals run to
+1023 * 7 = 7,161, so bits\_required(7,161) = 13 and there are no exceptions:
+`11 + ceil(1024 * 13 / 8)` = 1,675 bytes.
+
+Differenced, `start_value` = 1,700,000,000,000 and `d` = \[0, 7, 7, ..., 7\]. A frame
+at min(`d`) = 0 leaves residuals of 0 and 7, so bit\_width = 3 with no exceptions:
+
+| Section             | Content                                                | Size     |
+|---------------------|--------------------------------------------------------|----------|
+| PforVectorInfo      | for=0, bit\_width=3 with bit 7 set, num\_exceptions=0  | 11 bytes |
+| StartValue          | 1,700,000,000,000                                      | 8 bytes  |
+| PackedValues        | \[0, 7, 7, ..., 7\] at 3 bits                          | 384 bytes |
+| **Total**           |                                                        | **403 bytes** |
+
+A frame of 7 gives a smaller vector. Every difference but `d[0]` is then a residual of
+0, so bit\_width = 0 and nothing is packed at all; `d[0]` falls below the frame and
+becomes the vector's one exception:
+
+| Section             | Content                                                | Size     |
+|---------------------|--------------------------------------------------------|----------|
+| PforVectorInfo      | for=7, bit\_width=0 with bit 7 set, num\_exceptions=1  | 11 bytes |
+| StartValue          | 1,700,000,000,000                                      | 8 bytes  |
+| PackedValues        | nothing: bit\_width is 0                               | 0 bytes  |
+| ExceptionPositions  | \[0\]                                                  | 2 bytes  |
+| ExceptionValues     | \[0\], the difference `d[0]`                           | 8 bytes  |
+| **Total**           |                                                        | **29 bytes** |
+
+Both are valid vectors and a reader decodes them the same way: add the frame, patch the
+exceptions, prefix-sum from the start value. A writer that searches the frame writes the
+second. It is 58x smaller than the undifferenced vector, against 4.2x for the frame at
+the minimum; `d[0]` is the value below the frame that becomes the exception (see [Frame
+of Reference](#frame-of-reference)).
+
+Now add one gap to the same column: from `values[500]` on, every value is a further
+1,000,000,000 larger. Then `d[500]` = 1,000,000,007 and every other difference is
+still 7. Packing all of them needs bits\_required(1,000,000,007) = 30 bits, while
+bit\_width = 3 with `d[500]` as an exception costs `1024 * 3 + 1 * (16 + 64)` = 3,152
+bits, so with the frame at 0 the cost model keeps width 3. A frame of 7 gives a smaller
+vector, with two exceptions and nothing packed; the table below uses width 3 because it
+shows the patch order, which is the same for both:
+
+| Section             | Content                                                 | Size     |
+|---------------------|---------------------------------------------------------|----------|
+| PforVectorInfo      | for=0, bit\_width=3 with bit 7 set, num\_exceptions=1   | 11 bytes |
+| StartValue          | 1,700,000,000,000                                       | 8 bytes  |
+| PackedValues        | \[0, 7, ..., **0**, ..., 7\] at 3 bits                  | 384 bytes |
+| ExceptionPositions  | \[500\]                                                | 2 bytes  |
+| ExceptionValues     | \[1,000,000,007\], the difference `d[500]`             | 8 bytes  |
+| **Total**           |                                                         | **413 bytes** |
+
+The reader unpacks, adds the frame, overwrites index 500 with 1,000,000,007, and
+only then runs the prefix sum. Patching after the sum would leave the placeholder 0
+in place for the sum, so every value from index 500 onward would come out
+1,000,000,007 too small, and index 500 itself would hold a difference where a value
+belongs.
 
 ## PFOR and DELTA\_BINARY\_PACKED
 
-[DELTA\_BINARY\_PACKED](Encodings.md#DELTAENC) packs the differences between
-successive values, which are small on sorted or sequential data. PFOR packs each value's
-distance from the frame of reference, which is small on a tight cluster with a few
-outliers; it does not difference successive values.
+PFOR and [DELTA\_BINARY\_PACKED](Encodings.md#DELTAENC) both apply to sorted or
+sequential data. DELTA\_BINARY\_PACKED always differences; PFOR differences a vector
+when the writer chooses the delta mode for it, so one page can difference its sorted
+stretches and leave the rest as values. A plain PFOR vector packs each value's distance
+from the frame, which is small on a tight cluster with a few outliers.
 
 ## Size Calculations
 
@@ -515,6 +687,7 @@ outliers; it does not difference successive values.
 
 ```
 vector_bytes = vector_header_size                           // INT32: 7, INT64: 11
+             + (delta_flag ? value_byte_width : 0)          // start value (delta mode only)
              + ceil(num_elements * bit_width / 8)           // packed values
              + num_exceptions * 2                           // exception positions (uint16)
              + num_exceptions * value_byte_width            // exception values (4 or 8)
@@ -535,6 +708,8 @@ page_bytes = 7                                   // PFOR header
 | Vector size         | 1024    | Default elements per compressed vector  |
 | Min vector size     | 8       | log\_vector\_size 3                     |
 | Max vector size     | 32,768  | log\_vector\_size 15                    |
-| INT32 max bit width | 32      | Maximum bits for uint32 delta           |
-| INT64 max bit width | 64      | Maximum bits for uint64 delta           |
+| INT32 max bit width | 32      | Maximum bits for uint32 residual        |
+| INT64 max bit width | 64      | Maximum bits for uint64 residual        |
 | Max exceptions      | 32,768  | Bounded by the maximum vector size      |
+| Delta flag          | 0x80    | Bit 7 of the bit\_width byte            |
+| Bit width mask      | 0x7F    | Bits 0-6 of the bit\_width byte         |
