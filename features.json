@@ -1,0 +1,8 @@
+{
+  "currentMajorVersion": 2,
+  "features": {
+    "ALP": {
+      "status": "preview"
+    }
+  }
+}
