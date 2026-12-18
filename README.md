@@ -180,6 +180,26 @@ are not encoded in the data.  For example, in a non-nested schema, a column with
 would be encoded with run-length encoding (0, 1000 times) for the definition levels and
 nothing else.
 
+### Statistics for nested columns
+Each `ColumnChunk` stores one leaf column's physical values plus the definition and
+repetition levels for the path to that leaf. `Statistics` on that chunk therefore mix
+leaf and ancestor information (see the comments on `Statistics` in
+[`parquet.thrift`](src/main/thrift/parquet.thrift)):
+
+* `min_value` / `max_value` are bounds over **non-null leaf** values (definition level
+  equals the max definition level).
+* `null_count` counts every sample whose definition level is **strictly less than** the
+  max definition level. That includes nulls at the leaf and nulls at any optional
+  ancestor. It is a single aggregate and does not say which nesting level was null.
+* For a per-level breakdown, use `SizeStatistics.definition_level_histogram` when present.
+
+Example. Consider an optional list of required `int32` with two rows: `[1, 2, 3]` and
+`null`. The leaf column writes three physical values (`1`, `2`, `3`) and one
+lower-definition-level sample for the null list. Typical statistics look like
+`min_value = 1`, `max_value = 3`, `null_count = 1`. Readers must not treat
+`null_count` as “three missing leaf slots expanded from the null parent”; the parent
+null contributes one to `null_count`, not three.
+
 ## Data Pages
 For data pages, the 3 pieces of information are encoded back to back, after the page
 header. No padding is allowed in the data page.
