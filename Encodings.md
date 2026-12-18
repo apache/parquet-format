@@ -39,6 +39,7 @@ For details on current implementation status, see the [Implementation Status](ht
 | [Delta Strings](#DELTASTRING)                    | DELTA_BYTE_ARRAY = 7                                      | BYTE_ARRAY, FIXED_LEN_BYTE_ARRAY                  |
 | [Byte Stream Split](#BYTESTREAMSPLIT)            | BYTE_STREAM_SPLIT = 9                                     | INT32, INT64, FLOAT, DOUBLE, FIXED_LEN_BYTE_ARRAY |
 | [ALP](#ALP)                                      | ALP = 10                                                  | FLOAT, DOUBLE                                     |
+| [PFOR](#PFOR)                                    | PFOR = 11                                                 | INT32, INT64                                      |
 
 ### Deprecated Encodings
 
@@ -420,3 +421,32 @@ enabling random access to individual values and parallel encoding/decoding.
 
 The detailed specification of the ALP encoding, including the page layout and
 the encoding and decoding procedures, is in [AlpEncoding.md](AlpEncoding.md).
+
+<a name="PFOR"></a>
+### Patched Frame of Reference (PFOR = 11)
+
+Supported Types: INT32, INT64
+
+PFOR (Patched Frame of Reference) compresses integer columns by subtracting a
+frame of reference, then bit-packing the residuals at a bit width chosen by a
+cost model. Values that do not fit in the chosen bit width are stored as
+exceptions ("patches"). The frame is any value of the column's type, so it may
+be the minimum of the vector or a value above it that leaves the outliers to be
+patched on either side. The cost model weighs narrower bit-packing against the
+overhead of storing exceptions, so that a few outliers do not set the bit width
+of the whole vector.
+
+A writer may instead pack the differences between successive values. That choice
+is the **delta mode**, it is recorded per vector in bit 7 of `bit_width`, and a
+vector in that mode carries its own first value so that it still decodes without
+reading the vector before it. The frame of reference, the bit width and the
+exceptions are then chosen over the differences as they would be over the values,
+and a reader runs one extra step, a prefix sum, to reverse the differencing.
+
+A page may instead store its full INT32 delta vectors in the layout of the
+FastLanes paper, which splits each vector's chain of additions into 32
+independent chains. That choice is packing mode 1 in the PFOR header; every
+other vector in such a page is stored as in packing mode 0.
+
+The detailed specification of the PFOR encoding, including the page layout and
+the encoding and decoding procedures, is in [PforEncoding.md](PforEncoding.md).
