@@ -153,6 +153,12 @@ struct DictionaryMetadata {
    * page's codec; the codecs of the chunks that use it do not apply.
    */
   3: required StreamLocation codecs;
+
+  /** INT64, one value per dictionary: the size in bytes of the dictionary
+   * page before compression, including its header. If this stream is absent,
+   * the sizes are unknown.
+   */
+  4: optional StreamLocation uncompressed_lengths;
 }
 
 /**
