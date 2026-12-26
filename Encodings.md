@@ -39,6 +39,8 @@ For details on current implementation status, see the [Implementation Status](ht
 | [Delta Strings](#DELTASTRING)                    | DELTA_BYTE_ARRAY = 7                                      | BYTE_ARRAY, FIXED_LEN_BYTE_ARRAY                  |
 | [Byte Stream Split](#BYTESTREAMSPLIT)            | BYTE_STREAM_SPLIT = 9                                     | INT32, INT64, FLOAT, DOUBLE, FIXED_LEN_BYTE_ARRAY |
 | [ALP](#ALP)                                      | ALP = 10                                                  | FLOAT, DOUBLE                                     |
+| [PFOR](#PFOR)                                    | PFOR = 11                                                 | INT32, INT64                                      |
+| [PFOR Byte Array](#PFORBYTEARRAY)                | PFOR_BYTE_ARRAY = 12                                      | BYTE_ARRAY                                        |
 
 ### Deprecated Encodings
 
@@ -420,3 +422,117 @@ enabling random access to individual values and parallel encoding/decoding.
 
 The detailed specification of the ALP encoding, including the page layout and
 the encoding and decoding procedures, is in [AlpEncoding.md](AlpEncoding.md).
+
+<a name="PFOR"></a>
+### Patched Frame of Reference (PFOR = 11)
+
+**This encoding is in Preview.**
+
+**Note**: Preview means that:
+1. The encoding is finalized (the specification is stable).
+2. The implementation is ongoing in the ecosystem (e.g., parquet-java, etc.) but may not be complete.
+3. The Parquet community recommends only using the encoding when you are sure your reader supports it.
+4. Writers are recommended to provide an opt-in flag to enable this encoding.
+
+Supported Types: INT32, INT64
+
+PFOR (Patched Frame of Reference) compresses integer columns by subtracting a
+frame of reference, then bit-packing the residuals at a bit width chosen by a
+cost model. Values that do not fit in the chosen bit width are stored as
+exceptions ("patches"). The frame is any value of the column's type, so it may
+be the minimum of the vector or a value above it that leaves the outliers to be
+patched on either side. The cost model weighs narrower bit-packing against the
+overhead of storing exceptions, so that a few outliers do not set the bit width
+of the whole vector.
+
+A writer may instead pack the differences between successive values. That choice
+is the **delta mode**; it is recorded per vector in bit 7 of `bit_width`, and a
+vector in that mode carries its own first value so that it still decodes without
+reading the vector before it. The frame of reference, the bit width and the
+exceptions are then chosen over the differences as they would be over the values,
+and a reader runs one extra step, a prefix sum, to reverse the differencing.
+
+A page may instead store its full INT32 delta vectors in the layout of the
+FastLanes paper, which splits each vector's chain of additions into 32
+independent chains. That choice is packing mode 1 in the PFOR header; every
+other vector in such a page is stored as in packing mode 0.
+
+The detailed specification of the PFOR encoding, including the page layout and
+the encoding and decoding procedures, is in [PforEncoding.md](PforEncoding.md).
+
+<a name="PFORBYTEARRAY"></a>
+### PFOR Byte Array: (PFOR_BYTE_ARRAY = 12)
+
+**This encoding is in Preview.**
+
+**Note**: Preview means that:
+1. The encoding is finalized (the specification is stable).
+2. The implementation is ongoing in the ecosystem (e.g., parquet-java, etc.) but may not be complete.
+3. The Parquet community recommends only using the encoding when you are sure your reader supports it.
+4. Writers are recommended to provide an opt-in flag to enable this encoding.
+
+Supported Types: BYTE_ARRAY
+
+This encoding is an alternative to [DELTA_LENGTH_BYTE_ARRAY](#DELTALENGTH) that
+enables random access to individual byte arrays within a data page without
+decoding preceding string lengths or scanning earlier payloads.
+
+For a data page containing `N` non-null `BYTE_ARRAY` values, the encoded data
+page payload consists of three contiguous segments:
+
+```
++-----------------------+-----------------------------------+------------------------------+
+| pfor_offsets_byte_len |        PFOR-encoded offsets       |     Concatenated bytes       |
+|     (4 bytes, LE)     |  (pfor_offsets_byte_len bytes)    |    (remaining page bytes)    |
++-----------------------+-----------------------------------+------------------------------+
+```
+
+1. `pfor_offsets_byte_len`: an unsigned 32-bit little-endian integer giving the
+   exact byte length of the PFOR-encoded offset stream that immediately follows.
+2. **PFOR-encoded offsets**: a standard `INT32` [PFOR](PforEncoding.md) stream
+   encoding `N + 1` cumulative byte offsets `offsets[0..N]`, where
+   `offsets[0] == 0`, `offsets[i + 1] - offsets[i]` is the byte length of the
+   `i`-th non-null value, and `offsets[N]` equals the total number of bytes in
+   the concatenated payload segment.
+3. **Concatenated bytes**: the raw bytes of the `N` non-null values stored back
+   to back without length prefixes or delimiters. Value `i` occupies the byte
+   slice `[offsets[i], offsets[i + 1])` of this segment.
+
+Because successive differences of `offsets[0..N]` are the string lengths
+themselves, writers SHOULD encode the offset stream with PFOR delta mode and
+packing mode 1 (FastLanes delta layout; see [PforEncoding.md](PforEncoding.md)).
+In that layout, outlier string lengths are stored as exceptions instead of
+widening an entire block, and every 1,024-value vector stores 32 independent
+lane bases of cumulative offsets. A reader seeking to row `i` jumps directly to
+vector `floor(i / vector_size)` via the PFOR offset array and unpacks only the
+single lane containing `i` (at most 32 steps) to recover both `offsets[i]` and
+`offsets[i + 1]`.
+
+#### Example
+
+For the four values `"Hello"`, `"World"`, `"Foobar"`, `"ABCDEF"`:
+
+- `offsets[0..4]` = `[0, 5, 10, 16, 22]` (successive differences `[5, 5, 6, 6]`),
+  encoded as a 5-element `INT32` PFOR stream preceded by its 4-byte little-endian
+  byte length `pfor_offsets_byte_len`.
+- Concatenated bytes = `"HelloWorldFoobarABCDEF"` (22 bytes).
+
+#### Validation Rules
+
+- `PFOR_BYTE_ARRAY` MUST only be used for `BYTE_ARRAY` values in data pages
+  (`DataPageHeader` or `DataPageHeaderV2`). It MUST NOT be used for dictionary
+  pages, repetition levels, definition levels, or other physical types.
+- The encoded page payload MUST be at least 4 bytes long, and
+  `4 + pfor_offsets_byte_len` MUST NOT exceed the page payload length.
+- The embedded PFOR stream MUST be valid per [PforEncoding.md](PforEncoding.md)
+  for physical type `INT32` and MUST contain at least 1 element (`N + 1 >= 1`).
+  An empty page (`N == 0`) encodes the single offset `[0]` and 0 payload bytes.
+- The decoded number of values `N = num_elements - 1` MUST NOT exceed the page
+  header's `num_values`.
+- Every accessed offset pair MUST satisfy
+  `0 <= offsets[i] <= offsets[i + 1] <= raw_data_len`, where
+  `raw_data_len = page_payload_len - 4 - pfor_offsets_byte_len`.
+- Writers MUST ensure the total concatenated payload size of a page does not
+  exceed `INT32_MAX` bytes so that every cumulative offset fits in signed
+  `INT32`.
+

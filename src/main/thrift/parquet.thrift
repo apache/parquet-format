@@ -670,6 +670,23 @@ enum Encoding {
       exceptions. See Encodings.md for the detailed specification.
    */
   ALP = 10;
+
+  /** Patched Frame of Reference (PFOR) encoding for INT32 and INT64.
+      Subtracts a frame of reference from each vector of values (or successive
+      differences in delta mode) and bit-packs the residuals at a chosen width;
+      values that do not fit are stored as exceptions. See Encodings.md for the
+      detailed specification.
+   */
+  PFOR = 11;
+
+  /** Patched Frame of Reference byte array encoding for BYTE_ARRAY.
+      Stores cumulative INT32 byte offsets encoded with PFOR (typically in
+      FastLanes delta mode so adjacent differences are string lengths),
+      followed by the concatenated raw byte payloads. Enables O(1)-vector,
+      single-lane random seeks within a data page. See Encodings.md for the
+      detailed specification.
+   */
+  PFOR_BYTE_ARRAY = 12;
 }
 
 /**
