@@ -79,7 +79,7 @@ byte layout and the [Decoding](#decoding) procedure are normative.
 ```
 
 The `fast_round` used in step 2 is one recommended rounding technique, described in
-[Fast Rounding](#fast-rounding) below; it is informative, not normative.
+[Fast Rounding](#fast-rounding-informative) below; it is informative, not normative.
 
 ## Page Layout
 
