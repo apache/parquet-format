@@ -240,6 +240,15 @@ struct ColumnChunkMetadata {
    * not included. Chunks must not overlap.
    */
   8: required StreamLocation compressed_sizes;
+
+  /** BOOLEAN, one value per chunk: true if every data page in the chunk begins
+   * at a row boundary and its header records the page's number of rows, as
+   * DATA_PAGE_V2 requires. A reader can then find a row in a nested column
+   * without decoding repetition levels. False if some data page does not, or
+   * if the writer does not know. If this stream is absent, no chunk is known
+   * to have such pages.
+   */
+  9: optional StreamLocation pages_row_aligned;
 }
 
 /**
